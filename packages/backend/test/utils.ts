@@ -11,17 +11,21 @@ import { inspect } from 'node:util';
 import WebSocket, { ClientOptions } from 'ws';
 import fetch, { Blob, FormData } from 'node-fetch';
 import type { RequestInit, Headers, Response } from 'node-fetch';
-import { DataSource } from 'typeorm';
-import Fastify from 'fastify';
-import { entities } from '@/postgres.js';
 import { loadConfig } from '@/config.js';
 import type * as misskey from 'misskey-js';
-import { DEFAULT_POLICIES } from '@/core/RoleService.js';
 import { validateContentTypeSetAsActivityPub } from '@/core/activitypub/misc/validator.js';
-import { ApiError } from '@/server/api/error.js';
+import type { ApiError } from '@/server/api/error.js';
 import { parseUntrustedHtml } from '@/misc/parse-untrusted-html.js';
 
-export { server as startServer, jobQueue as startJobQueue } from '@/boot/common.js';
+export async function startServer() {
+	const { server } = await import('@/boot/common.js');
+	return server();
+}
+
+export async function startJobQueue() {
+	const { jobQueue } = await import('@/boot/common.js');
+	return jobQueue();
+}
 
 export interface UserToken {
 	token: string;
@@ -248,6 +252,7 @@ export const channel = async (user: UserToken, channel: Partial<misskey.entities
 };
 
 export const role = async (user: UserToken, role: Partial<misskey.entities.Role> = {}, policies: any = {}): Promise<misskey.entities.Role> => {
+	const { DEFAULT_POLICIES } = await import('@/core/RoleService.js');
 	const res = await api('admin/roles/create', {
 		asBadge: false,
 		canEditMembersByModerator: false,
@@ -547,6 +552,8 @@ export async function testPaginationConsistency<Entity extends { id: string, cre
 export async function initTestDb(justBorrow = false, initEntities?: any[]) {
 	if (process.env.NODE_ENV !== 'test') throw new Error('NODE_ENV is not a test');
 
+	const { DataSource } = await import('typeorm');
+	const { entities } = await import('@/postgres.js');
 	const db = new DataSource({
 		type: 'postgres',
 		host: config.db.host,
@@ -602,37 +609,30 @@ export function castAsError(obj: Record<string, unknown>): { error: ApiError } {
 }
 
 export async function captureWebhook<T = SystemWebhookPayload>(postAction: () => Promise<void>, port = WEBHOOK_PORT): Promise<T> {
+	const { default: Fastify } = await import('fastify');
 	const fastify = Fastify();
 
-	let timeoutHandle: NodeJS.Timeout | null = null;
-	const result = await new Promise<string>(async (resolve, reject) => {
-		fastify.all('/', async (req, res) => {
-			if (timeoutHandle) {
-				clearTimeout(timeoutHandle);
-			}
-
-			const body = JSON.stringify(req.body);
-			res.status(200).send('ok');
-			await fastify.close();
-			resolve(body);
-		});
-
-		await fastify.listen({ port });
-
-		timeoutHandle = setTimeout(async () => {
-			await fastify.close();
-			reject(new Error('timeout'));
-		}, 3000);
-
-		try {
-			await postAction();
-		} catch (e) {
-			await fastify.close();
-			reject(e);
-		}
+	const payload = Promise.withResolvers<T>();
+	fastify.all('/', async (req, res) => {
+		res.status(200).send('ok');
+		payload.resolve(req.body as T);
 	});
 
-	await fastify.close();
-
-	return JSON.parse(result) as T;
+	await fastify.listen({ port });
+	const deadline = Promise.withResolvers<never>();
+	let actionDone = false;
+	const timeout = setTimeout(() => {
+		deadline.reject(new Error(actionDone ? 'timeout' : 'Webhook action timed out'));
+	}, 3000);
+	try {
+		// 受信が先でも API の完了を待ち、どちらが停止しても待受を閉じる。
+		const action = postAction().then(() => {
+			actionDone = true;
+		});
+		const [body] = await Promise.race([Promise.all([payload.promise, action]), deadline.promise]);
+		return body;
+	} finally {
+		clearTimeout(timeout);
+		await fastify.close();
+	}
 }
