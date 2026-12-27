@@ -97,7 +97,8 @@ describe('Timelines', () => {
 		{ enableFanoutTimeline: false },
 	])('Timelines (enableFanoutTimeline: $enableFanoutTimeline)', ({ enableFanoutTimeline }) => {
 		function waitForPushToTl() {
-			return setTimeout(250);
+			// Fanout 無効時は投稿 API の完了時点で DB からノートを取得できる。
+			return enableFanoutTimeline ? setTimeout(250) : Promise.resolve();
 		}
 
 		beforeAll(async () => {
