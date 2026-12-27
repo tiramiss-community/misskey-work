@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { setTimeout } from 'node:timers/promises';
 import { entities } from 'misskey-js';
 import { beforeEach, describe, test, beforeAll, afterAll, expect } from 'vitest';
 import {
@@ -16,6 +15,7 @@ import {
 	UserToken,
 	WEBHOOK_HOST,
 } from '../../utils.js';
+import type { SystemWebhookDeliverQueue } from '@/core/QueueModule.js';
 import type { INestApplicationContext } from '@nestjs/common';
 
 describe('[シナリオ] ユーザ作成', () => {
@@ -35,6 +35,7 @@ describe('[シナリオ] ユーザ作成', () => {
 			},
 			credential ?? admin,
 		);
+		expect(res.status).toBe(200);
 		return res.body;
 	}
 
@@ -61,22 +62,22 @@ describe('[シナリオ] ユーザ作成', () => {
 			}
 		});
 
-		test('ユーザが作成された -> userCreatedが送出される', async () => {
-			const webhook = await createSystemWebhook({
-				on: ['userCreated'],
-				isActive: true,
-			});
+		test('ユーザ作成時に有効かつuserCreatedを購読したWebhookだけに送出される', async () => {
+			await createSystemWebhook({ on: [] });
+			await createSystemWebhook({ isActive: false });
+			const webhook = await createSystemWebhook();
 
-			let alice: any = null;
+			let alice!: entities.SignupResponse;
 			const webhookBody = await captureWebhook(async () => {
 				alice = await signup({ username: 'alice' });
 			});
+			expect(alice.id).toBeTruthy();
 
-			// webhookの送出後にいろいろやってるのでちょっと待つ必要がある
-			await setTimeout(2000);
-
-			console.log(alice);
-			console.log(JSON.stringify(webhookBody, null, 2));
+			const deliveries = queue.get<SystemWebhookDeliverQueue>('queue:systemWebhookDeliver');
+			const jobs = await deliveries.getJobs();
+			expect(jobs
+				.filter(({ data }) => data.type === 'userCreated' && 'id' in data.content && data.content.id === alice.id)
+				.map(({ data }) => data.webhookId)).toEqual([webhook.id]);
 
 			expect(webhookBody.hookId).toBe(webhook.id);
 			expect(webhookBody.type).toBe('userCreated');
@@ -95,36 +96,6 @@ describe('[シナリオ] ユーザ作成', () => {
 			expect(alice.emojis).toEqual(body.emojis);
 			expect(alice.onlineStatus).toBe(body.onlineStatus);
 			expect(alice.badgeRoles).toEqual(body.badgeRoles);
-		});
-
-		test('ユーザ作成 -> userCreatedが未許可の場合は送出されない', async () => {
-			await createSystemWebhook({
-				on: [],
-				isActive: true,
-			});
-
-			let alice: any = null;
-			const webhookBody = await captureWebhook(async () => {
-				alice = await signup({ username: 'alice' });
-			}).catch(e => e.message);
-
-			expect(webhookBody).toBe('timeout');
-			expect(alice.id).not.toBeNull();
-		});
-
-		test('ユーザ作成 -> Webhookが無効の場合は送出されない', async () => {
-			await createSystemWebhook({
-				on: ['userCreated'],
-				isActive: false,
-			});
-
-			let alice: any = null;
-			const webhookBody = await captureWebhook(async () => {
-				alice = await signup({ username: 'alice' });
-			}).catch(e => e.message);
-
-			expect(webhookBody).toBe('timeout');
-			expect(alice.id).not.toBeNull();
 		});
 	});
 });
