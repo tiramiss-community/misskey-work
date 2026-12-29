@@ -3,8 +3,10 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { describe, expect, test } from 'vitest';
-import { createProxyResponseHeaders } from '@/proxy/proxy-response.js';
+import { once } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { describe, expect, test, vi } from 'vitest';
+import { attachStreamCleanup, createProxyResponseHeaders } from '@/proxy/proxy-response.js';
 
 describe(createProxyResponseHeaders, () => {
 	test('正常レスポンスのヘッダーを返す', () => {
@@ -26,5 +28,27 @@ describe(createProxyResponseHeaders, () => {
 		const headers = createProxyResponseHeaders('dummy', { ext: null, type: 'application/octet-stream' });
 
 		expect(headers['Content-Disposition']).toContain('dummy.unknown');
+	});
+});
+
+describe(attachStreamCleanup, () => {
+	test.each(['end', 'destroy'])('%s で一度だけ解放する', async action => {
+		const stream = new PassThrough();
+		const cleanup = vi.fn();
+		attachStreamCleanup(stream, cleanup);
+		const closed = once(stream, 'close');
+		stream.resume();
+		stream.write('frame');
+		expect(cleanup).not.toHaveBeenCalled();
+		if (action === 'end') stream.end();
+		else stream.destroy();
+		await closed;
+		expect(cleanup).toHaveBeenCalledTimes(1);
+	});
+
+	test('バッファは即時に解放する', () => {
+		const cleanup = vi.fn();
+		attachStreamCleanup(Buffer.alloc(1), cleanup);
+		expect(cleanup).toHaveBeenCalledTimes(1);
 	});
 });

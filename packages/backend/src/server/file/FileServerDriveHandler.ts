@@ -5,11 +5,11 @@
 
 import * as fs from 'node:fs';
 import { join, parse } from 'node:path';
-import { contentDisposition, correctFilename, isMimeImage } from '@misskey-dev/media-core';
+import { attachStreamCleanup, contentDisposition, correctFilename, isMimeImage } from '@misskey-dev/media-core';
 import type { IImageStreamable } from '@misskey-dev/media-core';
 import type { Config } from '@/config.js';
 import { VideoProcessingService } from '@/core/VideoProcessingService.js';
-import { attachStreamCleanup, handleRangeRequest, setFileResponseHeaders, getSafeContentType, needsCleanup } from './FileServerUtils.js';
+import { handleRangeRequest, setFileResponseHeaders, getSafeContentType, needsCleanup } from './FileServerUtils.js';
 import type { FileServerFileResolver } from './FileServerFileResolver.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
