@@ -20,3 +20,19 @@ export function createProxyResponseHeaders(filename: string, image: Pick<IImageS
 		'Content-Disposition': contentDisposition('inline', correctFilename(filename, image.ext)),
 	};
 }
+
+/** バッファは即時、ストリームは読み取り完了または中断時に一度だけ解放する。 */
+export function attachStreamCleanup(data: IImageStreamable['data'], cleanup: () => void): void {
+	if (Buffer.isBuffer(data)) {
+		cleanup();
+		return;
+	}
+
+	const release = () => {
+		data.off('end', release);
+		data.off('close', release);
+		cleanup();
+	};
+	data.once('end', release);
+	data.once('close', release);
+}

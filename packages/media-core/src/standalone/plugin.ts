@@ -13,7 +13,7 @@ import { downloadUrl } from '@/download/download.js';
 import { createHttpAgents } from '@/standalone/agents.js';
 import { getProxyTargetUrl, validateProxyUserAgent } from '@/proxy/proxy-request.js';
 import { convertProxyImage } from '@/proxy/proxy-image.js';
-import { createProxyResponseHeaders } from '@/proxy/proxy-response.js';
+import { attachStreamCleanup, createProxyResponseHeaders } from '@/proxy/proxy-response.js';
 import type { DownloadOptions } from '@/download/download.js';
 import type { ProxyQuery } from '@/proxy/proxy-request.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -117,14 +117,8 @@ export function mediaProxyPlugin(fastify: FastifyInstance, options: MediaProxyPl
 				type: mime,
 			};
 
-			if ('pipe' in image.data && typeof image.data.pipe === 'function') {
-				image.data.on('end', cleanup);
-				image.data.on('close', cleanup);
-			} else {
-				cleanup();
-			}
-
 			reply.headers(createProxyResponseHeaders(filename, image));
+			attachStreamCleanup(image.data, cleanup);
 			return image.data;
 		} catch (e) {
 			cleanup();

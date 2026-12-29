@@ -48,4 +48,4 @@ export { getProxyTargetUrl, validateProxyUserAgent } from '@/proxy/proxy-request
 export type { ProxyQuery } from '@/proxy/proxy-request.js';
 export { convertProxyImage } from '@/proxy/proxy-image.js';
 export type { ProxySourceFile } from '@/proxy/proxy-image.js';
-export { createProxyResponseHeaders } from '@/proxy/proxy-response.js';
+export { attachStreamCleanup, createProxyResponseHeaders } from '@/proxy/proxy-response.js';
