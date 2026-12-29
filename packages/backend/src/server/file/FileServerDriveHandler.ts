@@ -8,6 +8,7 @@ import { join, parse } from 'node:path';
 import { attachStreamCleanup, contentDisposition, correctFilename, isMimeImage } from '@misskey-dev/media-core';
 import type { IImageStreamable } from '@misskey-dev/media-core';
 import type { Config } from '@/config.js';
+import { mediaProxyRedirect } from '@/misc/media-proxy-url.js';
 import { VideoProcessingService } from '@/core/VideoProcessingService.js';
 import { handleRangeRequest, setFileResponseHeaders, getSafeContentType, needsCleanup } from './FileServerUtils.js';
 import type { FileServerFileResolver } from './FileServerFileResolver.js';
@@ -45,12 +46,10 @@ export class FileServerDriveHandler {
 					if (isMimeImage(file.mime, 'sharp-convertible-image-with-bmp')) {
 						reply.header('Cache-Control', 'max-age=31536000, immutable');
 
-						const url = new URL(`${this.config.mediaProxy}/static.webp`);
-						url.searchParams.set('url', file.url);
-						url.searchParams.set('static', '1');
+						const url = mediaProxyRedirect(this.config.mediaProxy, file.url, 'thumbnail');
 
 						file.cleanup();
-						return await reply.redirect(url.toString(), 301);
+						return await reply.redirect(url, 301);
 					} else if (file.mime.startsWith('video/')) {
 						const externalThumbnail = this.videoProcessingService.getExternalVideoThumbnailUrl(file.url);
 						if (externalThumbnail) {
@@ -66,11 +65,10 @@ export class FileServerDriveHandler {
 					if (['image/svg+xml'].includes(file.mime)) {
 						reply.header('Cache-Control', 'max-age=31536000, immutable');
 
-						const url = new URL(`${this.config.mediaProxy}/svg.webp`);
-						url.searchParams.set('url', file.url);
+						const url = mediaProxyRedirect(this.config.mediaProxy, file.url, 'svg');
 
 						file.cleanup();
-						return await reply.redirect(url.toString(), 301);
+						return await reply.redirect(url, 301);
 					}
 				}
 
