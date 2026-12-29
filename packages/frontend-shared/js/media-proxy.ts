@@ -21,7 +21,7 @@ export class MediaProxy {
 
 		if (imageUrl.startsWith(this.serverMetadata.mediaProxy + '/') || imageUrl.startsWith('/proxy/') || imageUrl.startsWith(localProxy + '/')) {
 			// もう既にproxyっぽそうだったらurlを取り出す
-			_imageUrl = (new URL(imageUrl)).searchParams.get('url') ?? imageUrl;
+			_imageUrl = (new URL(imageUrl, this.url)).searchParams.get('url') ?? imageUrl;
 		}
 
 		return `${mustOrigin ? localProxy : this.serverMetadata.mediaProxy}/${
@@ -43,14 +43,8 @@ export class MediaProxy {
 	public getStaticImageUrl(baseUrl: string): string {
 		const u = baseUrl.startsWith('http') ? new URL(baseUrl) : new URL(baseUrl, this.url);
 
-		if (u.href.startsWith(`${this.url}/emoji/`)) {
-			// もう既にemojiっぽそうだったらsearchParams付けるだけ
-			u.searchParams.set('static', '1');
-			return u.href;
-		}
-
-		if (u.href.startsWith(this.serverMetadata.mediaProxy + '/')) {
-			// もう既にproxyっぽそうだったらsearchParams付けるだけ
+		// 外部プロキシへの切り替え前に保存された本体の URL もそのまま使う
+		if (u.href.startsWith(`${this.url}/emoji/`) || u.href.startsWith(`${this.url}/proxy/`) || u.href.startsWith(this.serverMetadata.mediaProxy + '/')) {
 			u.searchParams.set('static', '1');
 			return u.href;
 		}

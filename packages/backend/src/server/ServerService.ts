@@ -16,6 +16,7 @@ import type { EmojisRepository, MiMeta, UserProfilesRepository, UsersRepository 
 import { DI } from '@/di-symbols.js';
 import type Logger from '@/logger.js';
 import * as Acct from '@/misc/acct.js';
+import { mediaProxyRedirect } from '@/misc/media-proxy-url.js';
 import { genIdenticon } from '@/misc/gen-identicon.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { LoggerService } from '@/core/LoggerService.js';
@@ -192,24 +193,10 @@ export class ServerService implements OnApplicationShutdown {
 				}
 			}
 
-			let url: URL;
-			if ('badge' in request.query) {
-				url = new URL(`${this.config.mediaProxy}/emoji.png`);
-				// || emoji.originalUrl してるのは後方互換性のため（publicUrlはstringなので??はだめ）
-				url.searchParams.set('url', emoji.publicUrl || emoji.originalUrl);
-				url.searchParams.set('badge', '1');
-			} else {
-				url = new URL(`${this.config.mediaProxy}/emoji.webp`);
-				// || emoji.originalUrl してるのは後方互換性のため（publicUrlはstringなので??はだめ）
-				url.searchParams.set('url', emoji.publicUrl || emoji.originalUrl);
-				url.searchParams.set('emoji', '1');
-				if ('static' in request.query) url.searchParams.set('static', '1');
-			}
-
-			return await reply.redirect(
-				url.toString(),
-				301,
-			);
+			const mode = 'badge' in request.query ? 'badge' : 'static' in request.query ? 'emoji-static' : 'emoji';
+			// 古い絵文字の publicUrl は空文字の場合がある
+			const url = mediaProxyRedirect(this.config.mediaProxy, emoji.publicUrl || emoji.originalUrl, mode);
+			return await reply.redirect(url, 301);
 		});
 
 		fastify.get<{ Params: { acct: string } }>('/avatar/@:acct', async (request, reply) => {

@@ -628,6 +628,25 @@ describe('FileServerService', () => {
 			await standalone.close();
 		});
 
+		test('保存済みのアバター URL を外部配信に切り替え、内蔵版に戻せる', async () => {
+			const saved = `/proxy/avatar.webp?url=${encodeURIComponent(remotePngUrl)}&avatar=1`;
+			const initial = await fastify.inject(saved);
+			expect(initial.statusCode).toBe(200);
+
+			const redirect = await externalFastify.inject(saved);
+			expect(redirect.statusCode).toBe(301);
+			const target = new URL(redirect.headers.location!);
+			expect(target.origin).toBe('https://media-proxy.test');
+			const external = await standalone.inject(target.pathname + target.search);
+			const direct = await externalFastify.inject(saved + '&origin=1');
+			const restored = await fastify.inject(saved);
+			for (const response of [external, direct, restored]) {
+				expect(response.statusCode).toBe(200);
+				expect(response.headers['content-type']).toBe('image/webp');
+				expect(response.rawPayload.equals(initial.rawPayload)).toBe(true);
+			}
+		});
+
 		test.each([
 			['dummy.png', '', 'image/png'],
 			['anime.gif', 'avatar=1', 'image/webp'],

@@ -10,6 +10,7 @@ import type { Config } from '@/config.js';
 import { HttpRequestService } from '@/core/HttpRequestService.js';
 import type Logger from '@/logger.js';
 import { deepClone } from '@/misc/clone.js';
+import { mediaProxyUrl } from '@/misc/media-proxy-url.js';
 import { query } from '@/misc/prelude/url.js';
 import { MemoryKVCache } from '@/misc/cache.js';
 import { LoggerService } from '@/core/LoggerService.js';
@@ -44,12 +45,7 @@ export class UrlPreviewService implements OnApplicationShutdown {
 
 	@bindThis
 	private wrap(url?: string | null): string | null {
-		return url != null
-			? `${this.config.mediaProxy}/preview.webp?${query({
-				url,
-				preview: '1',
-			})}`
-			: null;
+		return url != null ? mediaProxyUrl(this.config.mediaProxy, url, 'preview') : null;
 	}
 
 	@bindThis
