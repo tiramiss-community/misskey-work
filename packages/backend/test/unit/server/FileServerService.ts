@@ -6,6 +6,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import fastifyStatic from '@fastify/static';
+import { mediaProxyPlugin } from '@misskey-dev/media-core/standalone';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { describe, expect, test, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import sharp from 'sharp';
@@ -15,7 +16,6 @@ import type { SensitiveMediaDetectionService } from '@/core/SensitiveMediaDetect
 import { DownloadService } from '@/core/DownloadService.js';
 import { FileInfoService } from '@/core/FileInfoService.js';
 import { HttpRequestService } from '@/core/HttpRequestService.js';
-import { ImageProcessingService } from '@/core/ImageProcessingService.js';
 import { InternalStorageService } from '@/core/InternalStorageService.js';
 import { IdService } from '@/core/IdService.js';
 import { LoggerService } from '@/core/LoggerService.js';
@@ -41,6 +41,10 @@ async function createRemoteFileServer() {
 		reply.header('Content-Type', 'image/png');
 		reply.header('Content-Length', String(dummyBuffer.length));
 		return reply.send(dummyBuffer);
+	});
+
+	server.get('/anime.gif', async (_request, reply) => {
+		return reply.type('image/gif').send(fs.readFileSync('test/resources/anime.gif'));
 	});
 
 	server.get('/dummy.svg', async (_request, reply) => {
@@ -156,8 +160,7 @@ describe('FileServerService', () => {
 		const fileInfoService = new FileInfoService(sensitiveMediaDetectionService, loggerService);
 		const httpRequestService = new HttpRequestService(config);
 		const downloadService = new DownloadService(config, httpRequestService, loggerService);
-		const imageProcessingService = new ImageProcessingService();
-		const videoProcessingService = new VideoProcessingService(config, imageProcessingService);
+		const videoProcessingService = new VideoProcessingService(config);
 		internalStorageService = new InternalStorageService(config);
 		fileResolver = new FileServerFileResolver(driveFilesRepository as any, fileInfoService, downloadService, internalStorageService);
 		idService = new IdService(config);
@@ -166,7 +169,6 @@ describe('FileServerService', () => {
 			driveFilesRepository as any,
 			fileInfoService,
 			downloadService,
-			imageProcessingService,
 			videoProcessingService,
 			internalStorageService,
 			loggerService,
@@ -190,7 +192,6 @@ describe('FileServerService', () => {
 			driveFilesRepository as any,
 			fileInfoService,
 			downloadService,
-			imageProcessingService,
 			videoProcessingService,
 			internalStorageService,
 			loggerService,
@@ -610,6 +611,75 @@ describe('FileServerService', () => {
 			expect(res.statusCode).toBe(301);
 			expect(res.headers.location).toBe(`${config.url}/files/testkey`);
 			expect(res.headers['content-security-policy']).toBe('default-src \'none\'; img-src \'self\'; media-src \'self\'; style-src \'unsafe-inline\'');
+		});
+	});
+
+	describe('内蔵版とスタンドアロン版の互換性', () => {
+		const standalone = Fastify();
+
+		beforeAll(async () => {
+			await standalone.register(mediaProxyPlugin, {
+				allowedPrivateNetworks: ['127.0.0.1/32'],
+				logger: { warn: vi.fn(), error: vi.fn() },
+			});
+		});
+
+		afterAll(async () => {
+			await standalone.close();
+		});
+
+		test('保存済みのアバター URL を外部配信に切り替え、内蔵版に戻せる', async () => {
+			const saved = `/proxy/avatar.webp?url=${encodeURIComponent(remotePngUrl)}&avatar=1`;
+			const initial = await fastify.inject(saved);
+			expect(initial.statusCode).toBe(200);
+
+			const redirect = await externalFastify.inject(saved);
+			expect(redirect.statusCode).toBe(301);
+			const target = new URL(redirect.headers.location!);
+			expect(target.origin).toBe('https://media-proxy.test');
+			const external = await standalone.inject(target.pathname + target.search);
+			const direct = await externalFastify.inject(saved + '&origin=1');
+			const restored = await fastify.inject(saved);
+			for (const response of [external, direct, restored]) {
+				expect(response.statusCode).toBe(200);
+				expect(response.headers['content-type']).toBe('image/webp');
+				expect(response.rawPayload.equals(initial.rawPayload)).toBe(true);
+			}
+		});
+
+		test.each([
+			['dummy.png', '', 'image/png'],
+			['anime.gif', 'avatar=1', 'image/webp'],
+			['anime.gif', 'avatar=1&static=1', 'image/webp'],
+			['anime.gif', 'emoji=1&static=1', 'image/webp'],
+			['dummy.png', 'static=1', 'image/webp'],
+			['dummy.png', 'preview=1', 'image/webp'],
+			['dummy.png', 'badge=1', 'image/png'],
+			['dummy.svg', '', 'image/webp'],
+			['dummy.txt', 'fallback=1', 'image/png'],
+		])('%s %s', async (name, options, type) => {
+			const source = new URL(name, remotePngUrl);
+			const query = new URLSearchParams(options);
+			query.set('url', source.href);
+			const route = '/image.webp?' + query.toString();
+			const [local, remote] = await Promise.all([
+				fastify.inject('/proxy' + route),
+				standalone.inject(route),
+			]);
+
+			expect(local.statusCode).toBe(200);
+			expect(remote.statusCode).toBe(200);
+			expect(local.headers['content-type']).toBe(type);
+			for (const header of ['content-type', 'content-disposition', 'cache-control']) {
+				expect(remote.headers[header]).toBe(local.headers[header]);
+			}
+			// フォールバック画像は配信側が用意するので内容は比較しない
+			if (!query.has('fallback')) expect(remote.rawPayload.equals(local.rawPayload)).toBe(true);
+			if (name === 'anime.gif') {
+				const { pages = 1 } = await sharp(local.rawPayload).metadata();
+				if (query.has('static')) expect(pages).toBe(1);
+				else expect(pages).toBeGreaterThan(1);
+			}
 		});
 	});
 

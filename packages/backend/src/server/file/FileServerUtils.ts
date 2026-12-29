@@ -4,9 +4,7 @@
  */
 
 import * as fs from 'node:fs';
-import { FILE_TYPE_BROWSERSAFE } from '@/const.js';
-import { contentDisposition } from '@/misc/content-disposition.js';
-import type { IImageStreamable } from '@/core/ImageProcessingService.js';
+import { contentDisposition, FILE_TYPE_BROWSERSAFE } from '@misskey-dev/media-core';
 import type { FastifyReply } from 'fastify';
 
 export type RangeStream = {
@@ -34,19 +32,6 @@ export function createRangeStream(rangeHeader: string, size: number, path: strin
 		end,
 		chunksize,
 	};
-}
-
-/**
- * ストリームにcleanupハンドラを設定する
- * ストリームでない場合は即座にcleanupを実行する
- */
-export function attachStreamCleanup(data: IImageStreamable['data'], cleanup: () => void): void {
-	if ('pipe' in data && typeof data.pipe === 'function') {
-		data.on('end', cleanup);
-		data.on('close', cleanup);
-	} else {
-		cleanup();
-	}
 }
 
 /**
