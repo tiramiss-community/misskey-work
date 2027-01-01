@@ -7,6 +7,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import * as Redis from 'ioredis';
 import type { BlockingsRepository, FollowingsRepository, MutingsRepository, RenoteMutingsRepository, MiUserProfile, UserProfilesRepository, UsersRepository, MiFollowing } from '@/models/_.js';
 import { MemoryKVCache, RedisKVCache } from '@/misc/cache.js';
+import { NoteRecipientCache } from '@/misc/cache-note.js';
 import type { MiLocalUser, MiUser } from '@/models/User.js';
 import { DI } from '@/di-symbols.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
@@ -26,6 +27,7 @@ export class CacheService implements OnApplicationShutdown {
 	public userBlockedCache: RedisKVCache<Set<string>>; // NOTE: 「被」Blockキャッシュ
 	public renoteMutingsCache: RedisKVCache<Set<string>>;
 	public userFollowingsCache: RedisKVCache<Record<string, Pick<MiFollowing, 'withReplies'> | undefined>>;
+	public readonly noteRecipients = new NoteRecipientCache();
 
 	constructor(
 		@Inject(DI.redis)
@@ -131,6 +133,11 @@ export class CacheService implements OnApplicationShutdown {
 		this.unsubscribe = globalEventSubscribeService.subscribeInternal(event => this.onInternalEvent(event));
 	}
 
+	private invalidateNoteFollowers(authorId: string | null): void {
+		this.noteRecipients.invalidate('notifications', authorId);
+		this.noteRecipients.invalidate('home', authorId);
+	}
+
 	private async onInternalEvent({ type, body }: InternalEvent): Promise<void> {
 		switch (type) {
 			case 'userChangeSuspendedState':
@@ -167,6 +174,7 @@ export class CacheService implements OnApplicationShutdown {
 				break;
 			}
 			case 'follow': {
+				this.invalidateNoteFollowers(body.followeeId);
 				const follower = this.userByIdCache.get(body.followerId);
 				if (follower) follower.followingCount++;
 				const followee = this.userByIdCache.get(body.followeeId);
@@ -174,6 +182,25 @@ export class CacheService implements OnApplicationShutdown {
 				await this.userFollowingsCache.delete(body.followerId);
 				break;
 			}
+			case 'unfollow':
+			case 'followingsUpdated':
+				this.invalidateNoteFollowers(body.followeeId);
+				break;
+			case 'followerHibernationChanged':
+				this.noteRecipients.invalidate('home', null);
+				break;
+			case 'userListMemberAdded':
+			case 'userListMemberRemoved':
+			case 'userListMemberUpdated':
+				this.noteRecipients.invalidate('lists', body.memberId);
+				break;
+			case 'userListDeleted':
+				this.noteRecipients.invalidate('lists', null);
+				break;
+			case 'userDeleted':
+				this.invalidateNoteFollowers(null);
+				this.noteRecipients.invalidate('lists', null);
+				break;
 			default:
 				break;
 		}
@@ -195,6 +222,7 @@ export class CacheService implements OnApplicationShutdown {
 		this.userBlockedCache.dispose();
 		this.renoteMutingsCache.dispose();
 		this.userFollowingsCache.dispose();
+		this.noteRecipients.dispose();
 	}
 
 	public onApplicationShutdown(signal?: string | undefined): void {
