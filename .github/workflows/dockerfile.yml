@@ -89,5 +89,5 @@ jobs:
             exit 1
           fi
 
-          bash -x .github/misskey/docker-smoke.sh misskey-web:ci amd64 \
+          bash .github/misskey/docker-smoke.sh misskey-web:ci amd64 \
             "$misskey_version" "$node_version" "$GITHUB_SHA"
